@@ -46,9 +46,11 @@ class CF_Relay_DB {
 			plan          ENUM('pro','agency') NOT NULL,
 			month         VARCHAR(7) NOT NULL,
 			request_count INT NOT NULL DEFAULT 0,
+			tokens_used   INT NOT NULL DEFAULT 0,
 			last_request  DATETIME DEFAULT NULL,
 			PRIMARY KEY (id),
-			UNIQUE KEY api_key_month (api_key_hash, month)
+			UNIQUE KEY api_key_month (api_key_hash, month),
+			KEY month (month)
 		) ENGINE=InnoDB {$charset};
 		";
 
@@ -215,9 +217,18 @@ class CF_Relay_DB {
 	}
 
 	/**
-	 * Increment the monthly request count.
+	 * Atomically reserve one quota slot for this key.
+	 *
+	 * Uses a conditional ON DUPLICATE KEY UPDATE so the increment only fires
+	 * when request_count is still under $limit. MySQL returns rows_affected = 0
+	 * when the IF() leaves the value unchanged, giving us a race-free quota gate.
+	 *
+	 * @param  string $key_hash
+	 * @param  string $plan
+	 * @param  int    $limit  The quota ceiling for this plan.
+	 * @return bool   true = slot reserved (allowed), false = quota exceeded.
 	 */
-	public static function increment_usage( string $key_hash, string $plan ): void {
+	public static function try_reserve_request( string $key_hash, string $plan, int $limit ): bool {
 		global $wpdb;
 
 		$wpdb->query(
@@ -226,12 +237,60 @@ class CF_Relay_DB {
 				    (api_key_hash, plan, month, request_count, last_request)
 				 VALUES (%s, %s, %s, 1, %s)
 				 ON DUPLICATE KEY UPDATE
-				    request_count = request_count + 1,
-				    last_request  = VALUES(last_request)",
+				    request_count = IF(request_count < %d, request_count + 1, request_count),
+				    last_request  = IF(request_count < %d, VALUES(last_request), last_request)",
 				$key_hash,
 				$plan,
 				gmdate( 'Y-m' ),
-				current_time( 'mysql' )
+				current_time( 'mysql' ),
+				$limit,
+				$limit
+			)
+		);
+
+		return $wpdb->rows_affected > 0;
+	}
+
+	/**
+	 * Roll back a reserved quota slot (called when the OpenAI request fails).
+	 *
+	 * @param string $key_hash
+	 */
+	public static function release_request( string $key_hash ): void {
+		global $wpdb;
+
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->prefix}cf_relay_usage
+				 SET request_count = GREATEST(0, request_count - 1)
+				 WHERE api_key_hash = %s AND month = %s",
+				$key_hash,
+				gmdate( 'Y-m' )
+			)
+		);
+	}
+
+	/**
+	 * Accumulate tokens used for this key's current month.
+	 *
+	 * @param string $key_hash
+	 * @param int    $tokens
+	 */
+	public static function add_tokens( string $key_hash, int $tokens ): void {
+		global $wpdb;
+
+		if ( $tokens <= 0 ) {
+			return;
+		}
+
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->prefix}cf_relay_usage
+				 SET tokens_used = tokens_used + %d
+				 WHERE api_key_hash = %s AND month = %s",
+				$tokens,
+				$key_hash,
+				gmdate( 'Y-m' )
 			)
 		);
 	}
@@ -239,14 +298,14 @@ class CF_Relay_DB {
 	/**
 	 * Get usage data for all keys (for admin UI).
 	 *
-	 * @return array  Rows with api_key_hash, plan, month, request_count, last_request.
+	 * @return array  Rows with api_key_hash, plan, month, request_count, tokens_used, last_request.
 	 */
 	public static function get_usage_this_month(): array {
 		global $wpdb;
 
 		return $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT u.api_key_hash, k.label, k.plan, u.request_count, u.last_request
+				"SELECT u.api_key_hash, k.label, k.plan, u.request_count, u.tokens_used, u.last_request
 				 FROM {$wpdb->prefix}cf_relay_usage u
 				 LEFT JOIN {$wpdb->prefix}cf_relay_keys k ON k.api_key_hash = u.api_key_hash
 				 WHERE u.month = %s

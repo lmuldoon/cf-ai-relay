@@ -18,16 +18,19 @@ class CF_Relay_OpenAI {
 	private const MAX_TOKENS = 600;
 	private const TEMP       = 0.7;
 	private const TIMEOUT    = 30;
+	private const RETRY_DELAY_SECONDS = 2;
 
 	/**
 	 * Call OpenAI for the given action.
+	 *
+	 * Retries once after a short delay on transient errors (429, 5xx).
 	 *
 	 * @param  string $action  improve|shorten|persuasive|generate
 	 * @param  string $text    The section text to process.
 	 * @param  string $brief   Optional brief (only for generate action).
 	 * @return array|WP_Error  { result: string, tokens_used: int }
 	 */
-	public static function call( string $action, string $text, string $brief = '' ): array|WP_Error {
+	public static function call( string $action, string $text, string $brief = '' ) {
 		$api_key = get_option( 'cf_relay_openai_key', '' );
 
 		if ( ! $api_key ) {
@@ -37,15 +40,45 @@ class CF_Relay_OpenAI {
 		[ $system_prompt, $user_prompt ] = self::build_prompts( $action, $text, $brief );
 
 		$body = wp_json_encode( [
-			'model'      => self::MODEL,
-			'max_tokens' => self::MAX_TOKENS,
+			'model'       => self::MODEL,
+			'max_tokens'  => self::MAX_TOKENS,
 			'temperature' => self::TEMP,
-			'messages'   => [
+			'messages'    => [
 				[ 'role' => 'system', 'content' => $system_prompt ],
 				[ 'role' => 'user',   'content' => $user_prompt ],
 			],
 		] );
 
+		$last_error = null;
+
+		for ( $attempt = 0; $attempt < 2; $attempt++ ) {
+			if ( $attempt > 0 ) {
+				sleep( self::RETRY_DELAY_SECONDS );
+			}
+
+			$result = self::send_request( $api_key, $body );
+
+			if ( ! is_wp_error( $result ) ) {
+				return $result;
+			}
+
+			$last_error = $result;
+
+			// Only retry on transient errors — network failures, rate limits, or 5xx.
+			if ( ! in_array( $result->get_error_code(), [ 'openai_rate_limited', 'openai_server_error', 'openai_request_failed' ], true ) ) {
+				break;
+			}
+		}
+
+		return $last_error;
+	}
+
+	/**
+	 * Execute a single HTTP request to OpenAI.
+	 *
+	 * @return array|WP_Error
+	 */
+	private static function send_request( string $api_key, string $body ) {
 		$response = wp_remote_post(
 			'https://api.openai.com/v1/chat/completions',
 			[
@@ -64,6 +97,16 @@ class CF_Relay_OpenAI {
 
 		$code = wp_remote_retrieve_response_code( $response );
 		$data = json_decode( wp_remote_retrieve_body( $response ), true );
+
+		if ( 429 === $code ) {
+			$msg = $data['error']['message'] ?? 'OpenAI rate limit reached.';
+			return new WP_Error( 'openai_rate_limited', $msg );
+		}
+
+		if ( $code >= 500 ) {
+			$msg = $data['error']['message'] ?? 'OpenAI server error.';
+			return new WP_Error( 'openai_server_error', $msg );
+		}
 
 		if ( $code !== 200 ) {
 			$msg = $data['error']['message'] ?? 'OpenAI returned an error.';

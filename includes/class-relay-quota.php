@@ -18,7 +18,7 @@ class CF_Relay_Quota {
 	/**
 	 * Monthly quota limits by plan.
 	 */
-	private static function limit_for_plan( string $plan ): int {
+	public static function limit_for_plan( string $plan ): int {
 		return 'agency' === $plan ? CF_RELAY_QUOTA_AGENCY : CF_RELAY_QUOTA_PRO;
 	}
 

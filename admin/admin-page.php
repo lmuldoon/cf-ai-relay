@@ -179,15 +179,16 @@ function cf_relay_admin_page(): void {
 					</td>
 				</tr>
 				<tr>
-					<th><label for="cf_relay_freemius_secret_key">Developer Secret Key</label></th>
+					<th><label for="cf_relay_freemius_secret_key">Product Secret Key</label></th>
 					<td>
 						<input type="password" id="cf_relay_freemius_secret_key"
 							name="cf_relay_freemius_secret_key"
 							value="<?php echo esc_attr( $fs_secret_key ); ?>"
 							class="regular-text" autocomplete="new-password">
 						<p class="description">
-							Used to verify webhook signatures (HMAC-SHA256).
-							Found in Freemius Developer Dashboard → API Keys → Developer Secret.
+							Used to verify incoming webhook signatures (HMAC-SHA256).
+							Found in your <strong>Freemius Developer Dashboard → [your product] → Settings → Secret Key</strong>.
+							This is the product-level secret key, not your developer account key.
 						</p>
 					</td>
 				</tr>
@@ -290,6 +291,7 @@ function cf_relay_admin_page(): void {
 						<th>Plan</th>
 						<th>Key hash (first 12)</th>
 						<th>Requests this month</th>
+						<th>Tokens this month</th>
 						<th>Last request</th>
 						<th>Status</th>
 						<th>Actions</th>
@@ -299,6 +301,7 @@ function cf_relay_admin_page(): void {
 					<?php foreach ( $keys as $key ) :
 						$usage_row   = $usage_map[ $key['api_key_hash'] ] ?? null;
 						$count       = $usage_row ? (int) $usage_row['request_count'] : 0;
+						$tokens      = $usage_row ? number_format( (int) $usage_row['tokens_used'] ) : '—';
 						$last        = $usage_row ? esc_html( $usage_row['last_request'] ) : '—';
 						$limit       = 'agency' === $key['plan'] ? CF_RELAY_QUOTA_AGENCY : CF_RELAY_QUOTA_PRO;
 						$active      = (bool) $key['active'];
@@ -322,6 +325,7 @@ function cf_relay_admin_page(): void {
 						<td><?php echo esc_html( ucfirst( $key['plan'] ) ); ?></td>
 						<td><code><?php echo esc_html( substr( $key['api_key_hash'], 0, 12 ) ); ?>…</code></td>
 						<td><?php echo esc_html( $count . ' / ' . $limit ); ?></td>
+						<td><?php echo esc_html( $tokens ); ?></td>
 						<td><?php echo esc_html( $last ); ?></td>
 						<td><?php echo $active ? '<span style="color:green">Active</span>' : '<span style="color:#999">Revoked</span>'; ?></td>
 						<td>

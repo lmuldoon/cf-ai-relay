@@ -47,18 +47,15 @@ function cf_relay_freemius_webhook_handler( WP_REST_Request $request ): WP_REST_
 	// ── Signature verification ────────────────────────────────────────────────
 
 	$raw_body  = $request->get_body();
-	$signature = $request->get_header( 'X-FS-Signature' );
+	$signature = $request->get_header( 'x-signature' );
 
-	if ( $signature ) {
-		$expected = hash_hmac( 'sha256', $raw_body, $secret_key );
-		if ( ! hash_equals( $expected, $signature ) ) {
-			return new WP_REST_Response( [ 'success' => false, 'message' => 'Invalid webhook signature.' ], 401 );
-		}
-	} else {
-		// Freemius may not always send the header during initial setup.
-		// Log a warning but still process if signature is absent.
-		// In production you can tighten this by requiring the header.
-		error_log( 'CF AI Relay: Freemius webhook received without X-FS-Signature header.' );
+	if ( ! $signature ) {
+		return new WP_REST_Response( [ 'success' => false, 'message' => 'Missing webhook signature.' ], 401 );
+	}
+
+	$expected = hash_hmac( 'sha256', $raw_body, $secret_key );
+	if ( ! hash_equals( $expected, $signature ) ) {
+		return new WP_REST_Response( [ 'success' => false, 'message' => 'Invalid webhook signature.' ], 401 );
 	}
 
 	// ── Parse payload ─────────────────────────────────────────────────────────
@@ -68,9 +65,6 @@ function cf_relay_freemius_webhook_handler( WP_REST_Request $request ): WP_REST_
 	if ( ! is_array( $payload ) ) {
 		return new WP_REST_Response( [ 'success' => false, 'message' => 'Invalid JSON payload.' ], 400 );
 	}
-
-	// Temporary: log payload structure to diagnose field names.
-	error_log( 'CF Relay webhook payload: ' . print_r( $payload, true ) );
 
 	// ── Dispatch ──────────────────────────────────────────────────────────────
 

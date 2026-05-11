@@ -19,6 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 define( 'CF_RELAY_VERSION', '1.0.0' );
+define( 'CF_RELAY_DB_VERSION', '1.1.0' ); // bumped when schema changes
 define( 'CF_RELAY_DIR', plugin_dir_path( __FILE__ ) );
 define( 'CF_RELAY_URL', plugin_dir_url( __FILE__ ) );
 
@@ -40,9 +41,17 @@ require_once CF_RELAY_DIR . 'rest-api/process.php';
 require_once CF_RELAY_DIR . 'rest-api/freemius-webhook.php';
 require_once CF_RELAY_DIR . 'admin/admin-page.php';
 
-// ── Activation ────────────────────────────────────────────────────────────────
+// ── Activation & schema upgrades ─────────────────────────────────────────────
 
 register_activation_hook( __FILE__, [ 'CF_Relay_DB', 'create_tables' ] );
+
+// Run dbDelta automatically after plugin file updates (not just on activation).
+add_action( 'plugins_loaded', static function (): void {
+	if ( get_option( 'cf_relay_db_version' ) !== CF_RELAY_DB_VERSION ) {
+		CF_Relay_DB::create_tables();
+		update_option( 'cf_relay_db_version', CF_RELAY_DB_VERSION );
+	}
+} );
 
 // ── REST API ──────────────────────────────────────────────────────────────────
 
