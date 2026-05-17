@@ -1,13 +1,13 @@
 <?php
 /**
- * CF AI Relay — Freemius webhook event handler.
+ * CO AI Relay — Freemius webhook event handler.
  *
  * Processes parsed webhook payloads from Freemius and keeps
- * the cf_relay_keys table in sync with license status.
+ * the co_relay_keys table in sync with license status.
  *
  * Plan ID → relay plan tier mapping is stored in two wp_options:
- *   cf_relay_freemius_plan_pro_id    (Freemius numeric plan ID → 'pro')
- *   cf_relay_freemius_plan_agency_id (Freemius numeric plan ID → 'agency')
+ *   co_relay_freemius_plan_pro_id    (Freemius numeric plan ID → 'pro')
+ *   co_relay_freemius_plan_agency_id (Freemius numeric plan ID → 'agency')
  */
 
 declare( strict_types=1 );
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-class CF_Relay_FreemiusWebhook {
+class CO_Relay_FreemiusWebhook {
 
 	/**
 	 * Events that indicate a license should be active.
@@ -73,23 +73,23 @@ class CF_Relay_FreemiusWebhook {
 				return false;
 			}
 			$plan = self::resolve_plan( $plan_id );
-			CF_Relay_DB::upsert_freemius_license( $secret_key, $license_id, $plan, $user_email, trim( $user_name ) );
+			CO_Relay_DB::upsert_freemius_license( $secret_key, $license_id, $plan, $user_email, trim( $user_name ) );
 			return true;
 		}
 
 		if ( in_array( $type, self::DEACTIVATE_EVENTS, true ) ) {
-			CF_Relay_DB::deactivate_freemius_license( $license_id );
+			CO_Relay_DB::deactivate_freemius_license( $license_id );
 			return true;
 		}
 
 		if ( in_array( $type, self::PLAN_CHANGE_EVENTS, true ) ) {
 			$plan = self::resolve_plan( $plan_id );
-			CF_Relay_DB::update_freemius_plan( $license_id, $plan );
+			CO_Relay_DB::update_freemius_plan( $license_id, $plan );
 			return true;
 		}
 
 		// Unrecognised event — log but don't error.
-		error_log( "CF AI Relay: unhandled Freemius event '{$type}'" );
+		error_log( "CO AI Relay: unhandled Freemius event '{$type}'" );
 		return false;
 	}
 
@@ -101,7 +101,7 @@ class CF_Relay_FreemiusWebhook {
 	 * @return string 'pro' or 'agency'
 	 */
 	public static function resolve_plan( int $freemius_plan_id ): string {
-		$agency_id = (int) get_option( 'cf_relay_freemius_plan_agency_id', 0 );
+		$agency_id = (int) get_option( 'co_relay_freemius_plan_agency_id', 0 );
 		if ( $agency_id && $freemius_plan_id === $agency_id ) {
 			return 'agency';
 		}

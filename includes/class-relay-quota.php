@@ -1,10 +1,10 @@
 <?php
 /**
- * CF AI Relay — Quota and rate limit enforcement.
+ * CO AI Relay — Quota and rate limit enforcement.
  *
  * Two layers of protection:
- *   1. Per-key rate limit: max 1 request per CF_RELAY_RATE_LIMIT_SECONDS (WP transient).
- *   2. Monthly quota: plan-based request ceiling checked against cf_relay_usage.
+ *   1. Per-key rate limit: max 1 request per CO_RELAY_RATE_LIMIT_SECONDS (WP transient).
+ *   2. Monthly quota: plan-based request ceiling checked against co_relay_usage.
  */
 
 declare( strict_types=1 );
@@ -13,13 +13,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-class CF_Relay_Quota {
+class CO_Relay_Quota {
 
 	/**
 	 * Monthly quota limits by plan.
 	 */
 	public static function limit_for_plan( string $plan ): int {
-		return 'agency' === $plan ? CF_RELAY_QUOTA_AGENCY : CF_RELAY_QUOTA_PRO;
+		return 'agency' === $plan ? CO_RELAY_QUOTA_AGENCY : CO_RELAY_QUOTA_PRO;
 	}
 
 	/**
@@ -29,7 +29,7 @@ class CF_Relay_Quota {
 	 * @return bool  true = rate limited (block the request).
 	 */
 	public static function is_rate_limited( string $key_hash ): bool {
-		$transient_key = 'cf_relay_rl_' . substr( $key_hash, 0, 32 );
+		$transient_key = 'co_relay_rl_' . substr( $key_hash, 0, 32 );
 		return (bool) get_transient( $transient_key );
 	}
 
@@ -39,8 +39,8 @@ class CF_Relay_Quota {
 	 * @param string $key_hash
 	 */
 	public static function set_rate_limit( string $key_hash ): void {
-		$transient_key = 'cf_relay_rl_' . substr( $key_hash, 0, 32 );
-		set_transient( $transient_key, 1, CF_RELAY_RATE_LIMIT_SECONDS );
+		$transient_key = 'co_relay_rl_' . substr( $key_hash, 0, 32 );
+		set_transient( $transient_key, 1, CO_RELAY_RATE_LIMIT_SECONDS );
 	}
 
 	/**
@@ -51,7 +51,7 @@ class CF_Relay_Quota {
 	 * @return array  { allowed: bool, used: int, limit: int, resets: string }
 	 */
 	public static function check_quota( string $key_hash, string $plan ): array {
-		$used  = CF_Relay_DB::get_monthly_count( $key_hash );
+		$used  = CO_Relay_DB::get_monthly_count( $key_hash );
 		$limit = self::limit_for_plan( $plan );
 
 		// First day of next month.

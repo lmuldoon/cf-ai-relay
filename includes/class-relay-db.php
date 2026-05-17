@@ -1,10 +1,10 @@
 <?php
 /**
- * CF AI Relay — Database schema and queries.
+ * CO AI Relay — Database schema and queries.
  *
  * Two tables:
- *   cf_relay_keys   — registered API keys (one per agency install)
- *   cf_relay_usage  — monthly request counts per key
+ *   co_relay_keys   — registered API keys (one per agency install)
+ *   co_relay_usage  — monthly request counts per key
  */
 
 declare( strict_types=1 );
@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-class CF_Relay_DB {
+class CO_Relay_DB {
 
 	// ── Schema ────────────────────────────────────────────────────────────────
 
@@ -22,8 +22,8 @@ class CF_Relay_DB {
 
 		$charset = $wpdb->get_charset_collate();
 
-		$keys_table = $wpdb->prefix . 'cf_relay_keys';
-		$usage_table = $wpdb->prefix . 'cf_relay_usage';
+		$keys_table = $wpdb->prefix . 'co_relay_keys';
+		$usage_table = $wpdb->prefix . 'co_relay_usage';
 
 		$sql = "
 		CREATE TABLE {$keys_table} (
@@ -68,7 +68,7 @@ class CF_Relay_DB {
 
 		return $wpdb->get_results(
 			"SELECT id, api_key_hash, plan, label, active, source, freemius_license_id, freemius_user_email, created_at
-			 FROM {$wpdb->prefix}cf_relay_keys
+			 FROM {$wpdb->prefix}co_relay_keys
 			 ORDER BY created_at DESC",
 			ARRAY_A
 		) ?: [];
@@ -83,7 +83,7 @@ class CF_Relay_DB {
 		global $wpdb;
 
 		return (bool) $wpdb->insert(
-			$wpdb->prefix . 'cf_relay_keys',
+			$wpdb->prefix . 'co_relay_keys',
 			[
 				'api_key_hash' => hash( 'sha256', $raw_key ),
 				'plan'         => $plan,
@@ -102,7 +102,7 @@ class CF_Relay_DB {
 		global $wpdb;
 
 		$wpdb->update(
-			$wpdb->prefix . 'cf_relay_keys',
+			$wpdb->prefix . 'co_relay_keys',
 			[ 'active' => $active ? 1 : 0 ],
 			[ 'id' => $id ],
 			[ '%d' ],
@@ -116,7 +116,7 @@ class CF_Relay_DB {
 	public static function delete_key( int $id ): void {
 		global $wpdb;
 
-		$wpdb->delete( $wpdb->prefix . 'cf_relay_keys', [ 'id' => $id ], [ '%d' ] );
+		$wpdb->delete( $wpdb->prefix . 'co_relay_keys', [ 'id' => $id ], [ '%d' ] );
 	}
 
 	// ── Freemius license sync ─────────────────────────────────────────────────
@@ -144,7 +144,7 @@ class CF_Relay_DB {
 
 		$wpdb->query(
 			$wpdb->prepare(
-				"INSERT INTO {$wpdb->prefix}cf_relay_keys
+				"INSERT INTO {$wpdb->prefix}co_relay_keys
 				    (api_key_hash, plan, label, active, source, freemius_license_id, freemius_user_email, created_at)
 				 VALUES (%s, %s, %s, 1, 'freemius', %d, %s, %s)
 				 ON DUPLICATE KEY UPDATE
@@ -172,7 +172,7 @@ class CF_Relay_DB {
 		global $wpdb;
 
 		$wpdb->update(
-			$wpdb->prefix . 'cf_relay_keys',
+			$wpdb->prefix . 'co_relay_keys',
 			[ 'active' => 0 ],
 			[ 'freemius_license_id' => $freemius_license_id ],
 			[ '%d' ],
@@ -190,7 +190,7 @@ class CF_Relay_DB {
 		global $wpdb;
 
 		$wpdb->update(
-			$wpdb->prefix . 'cf_relay_keys',
+			$wpdb->prefix . 'co_relay_keys',
 			[ 'plan' => $plan ],
 			[ 'freemius_license_id' => $freemius_license_id ],
 			[ '%s' ],
@@ -208,7 +208,7 @@ class CF_Relay_DB {
 
 		return (int) $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT request_count FROM {$wpdb->prefix}cf_relay_usage
+				"SELECT request_count FROM {$wpdb->prefix}co_relay_usage
 				 WHERE api_key_hash = %s AND month = %s",
 				$key_hash,
 				gmdate( 'Y-m' )
@@ -233,7 +233,7 @@ class CF_Relay_DB {
 
 		$wpdb->query(
 			$wpdb->prepare(
-				"INSERT INTO {$wpdb->prefix}cf_relay_usage
+				"INSERT INTO {$wpdb->prefix}co_relay_usage
 				    (api_key_hash, plan, month, request_count, last_request)
 				 VALUES (%s, %s, %s, 1, %s)
 				 ON DUPLICATE KEY UPDATE
@@ -261,7 +261,7 @@ class CF_Relay_DB {
 
 		$wpdb->query(
 			$wpdb->prepare(
-				"UPDATE {$wpdb->prefix}cf_relay_usage
+				"UPDATE {$wpdb->prefix}co_relay_usage
 				 SET request_count = GREATEST(0, request_count - 1)
 				 WHERE api_key_hash = %s AND month = %s",
 				$key_hash,
@@ -285,7 +285,7 @@ class CF_Relay_DB {
 
 		$wpdb->query(
 			$wpdb->prepare(
-				"UPDATE {$wpdb->prefix}cf_relay_usage
+				"UPDATE {$wpdb->prefix}co_relay_usage
 				 SET tokens_used = tokens_used + %d
 				 WHERE api_key_hash = %s AND month = %s",
 				$tokens,
@@ -306,8 +306,8 @@ class CF_Relay_DB {
 		return $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT u.api_key_hash, k.label, k.plan, u.request_count, u.tokens_used, u.last_request
-				 FROM {$wpdb->prefix}cf_relay_usage u
-				 LEFT JOIN {$wpdb->prefix}cf_relay_keys k ON k.api_key_hash = u.api_key_hash
+				 FROM {$wpdb->prefix}co_relay_usage u
+				 LEFT JOIN {$wpdb->prefix}co_relay_keys k ON k.api_key_hash = u.api_key_hash
 				 WHERE u.month = %s
 				 ORDER BY u.request_count DESC",
 				gmdate( 'Y-m' )

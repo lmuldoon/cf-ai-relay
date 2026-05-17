@@ -1,6 +1,6 @@
 <?php
 /**
- * CF AI Relay — Admin page (Settings → CF AI Relay).
+ * CO AI Relay — Admin page (Settings → CO AI Relay).
  *
  * Features:
  *   - Enter/update the OpenAI API key
@@ -20,22 +20,22 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 add_action( 'admin_menu', static function (): void {
 	add_options_page(
-		'CF AI Relay',
-		'CF AI Relay',
+		'CO AI Relay',
+		'CO AI Relay',
 		'manage_options',
-		'cf-ai-relay',
-		'cf_relay_admin_page'
+		'co-ai-relay',
+		'co_relay_admin_page'
 	);
 } );
 
 // ── Handle form submissions ───────────────────────────────────────────────────
 
 add_action( 'admin_init', static function (): void {
-	if ( ! isset( $_POST['cf_relay_nonce'] ) ) {
+	if ( ! isset( $_POST['co_relay_nonce'] ) ) {
 		return;
 	}
 
-	if ( ! check_admin_referer( 'cf_relay_admin', 'cf_relay_nonce' ) ) {
+	if ( ! check_admin_referer( 'co_relay_admin', 'co_relay_nonce' ) ) {
 		wp_die( 'Security check failed.' );
 	}
 
@@ -43,19 +43,19 @@ add_action( 'admin_init', static function (): void {
 		wp_die( 'Insufficient permissions.' );
 	}
 
-	$action = sanitize_key( $_POST['cf_relay_action'] ?? '' );
+	$action = sanitize_key( $_POST['co_relay_action'] ?? '' );
 
 	switch ( $action ) {
 		case 'save_openai_key':
-			update_option( 'cf_relay_openai_key', sanitize_text_field( $_POST['cf_relay_openai_key'] ?? '' ), false );
+			update_option( 'co_relay_openai_key', sanitize_text_field( $_POST['co_relay_openai_key'] ?? '' ), false );
 			break;
 
 		case 'save_freemius_settings':
-			update_option( 'cf_relay_freemius_enabled',        ! empty( $_POST['cf_relay_freemius_enabled'] ) );
-			update_option( 'cf_relay_freemius_product_id',     absint( $_POST['cf_relay_freemius_product_id'] ?? 0 ) );
-			update_option( 'cf_relay_freemius_secret_key',     sanitize_text_field( $_POST['cf_relay_freemius_secret_key'] ?? '' ), false );
-			update_option( 'cf_relay_freemius_plan_pro_id',    absint( $_POST['cf_relay_freemius_plan_pro_id'] ?? 0 ) );
-			update_option( 'cf_relay_freemius_plan_agency_id', absint( $_POST['cf_relay_freemius_plan_agency_id'] ?? 0 ) );
+			update_option( 'co_relay_freemius_enabled',        ! empty( $_POST['co_relay_freemius_enabled'] ) );
+			update_option( 'co_relay_freemius_product_id',     absint( $_POST['co_relay_freemius_product_id'] ?? 0 ) );
+			update_option( 'co_relay_freemius_secret_key',     sanitize_text_field( $_POST['co_relay_freemius_secret_key'] ?? '' ), false );
+			update_option( 'co_relay_freemius_plan_pro_id',    absint( $_POST['co_relay_freemius_plan_pro_id'] ?? 0 ) );
+			update_option( 'co_relay_freemius_plan_agency_id', absint( $_POST['co_relay_freemius_plan_agency_id'] ?? 0 ) );
 			break;
 
 		case 'add_key':
@@ -64,55 +64,55 @@ add_action( 'admin_init', static function (): void {
 				? sanitize_key( $_POST['new_key_plan'] )
 				: 'pro';
 			$raw_key = wp_generate_uuid4();
-			CF_Relay_DB::add_key( $raw_key, $plan, $label );
-			set_transient( 'cf_relay_new_key_' . get_current_user_id(), $raw_key, 60 );
+			CO_Relay_DB::add_key( $raw_key, $plan, $label );
+			set_transient( 'co_relay_new_key_' . get_current_user_id(), $raw_key, 60 );
 			break;
 
 		case 'toggle_key':
 			$id     = (int) ( $_POST['key_id'] ?? 0 );
 			$active = (bool) ( $_POST['key_active'] ?? 0 );
-			CF_Relay_DB::set_key_active( $id, ! $active );
+			CO_Relay_DB::set_key_active( $id, ! $active );
 			break;
 
 		case 'delete_key':
 			$id = (int) ( $_POST['key_id'] ?? 0 );
-			CF_Relay_DB::delete_key( $id );
+			CO_Relay_DB::delete_key( $id );
 			break;
 	}
 
-	wp_redirect( admin_url( 'options-general.php?page=cf-ai-relay&updated=1' ) );
+	wp_redirect( admin_url( 'options-general.php?page=co-ai-relay&updated=1' ) );
 	exit;
 } );
 
 // ── Render page ───────────────────────────────────────────────────────────────
 
-function cf_relay_admin_page(): void {
+function co_relay_admin_page(): void {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		return;
 	}
 
-	$keys        = CF_Relay_DB::get_all_keys();
-	$usage       = CF_Relay_DB::get_usage_this_month();
+	$keys        = CO_Relay_DB::get_all_keys();
+	$usage       = CO_Relay_DB::get_usage_this_month();
 	$usage_map   = array_column( $usage, null, 'api_key_hash' );
-	$openai_key  = get_option( 'cf_relay_openai_key', '' );
-	$new_raw_key = get_transient( 'cf_relay_new_key_' . get_current_user_id() );
+	$openai_key  = get_option( 'co_relay_openai_key', '' );
+	$new_raw_key = get_transient( 'co_relay_new_key_' . get_current_user_id() );
 
 	// Freemius settings.
-	$fs_enabled    = (bool) get_option( 'cf_relay_freemius_enabled', false );
-	$fs_product_id = (int) get_option( 'cf_relay_freemius_product_id', 0 );
-	$fs_secret_key = get_option( 'cf_relay_freemius_secret_key', '' );
-	$fs_plan_pro   = (int) get_option( 'cf_relay_freemius_plan_pro_id', 0 );
-	$fs_plan_agency = (int) get_option( 'cf_relay_freemius_plan_agency_id', 0 );
+	$fs_enabled    = (bool) get_option( 'co_relay_freemius_enabled', false );
+	$fs_product_id = (int) get_option( 'co_relay_freemius_product_id', 0 );
+	$fs_secret_key = get_option( 'co_relay_freemius_secret_key', '' );
+	$fs_plan_pro   = (int) get_option( 'co_relay_freemius_plan_pro_id', 0 );
+	$fs_plan_agency = (int) get_option( 'co_relay_freemius_plan_agency_id', 0 );
 	$fs_webhook_url = rest_url( 'cf-relay/v1/freemius-webhook' );
 
 	if ( $new_raw_key ) {
-		delete_transient( 'cf_relay_new_key_' . get_current_user_id() );
+		delete_transient( 'co_relay_new_key_' . get_current_user_id() );
 	}
 
 	$month = gmdate( 'F Y' );
 	?>
 	<div class="wrap">
-		<h1>CF AI Relay</h1>
+		<h1>CO AI Relay</h1>
 
 		<?php if ( isset( $_GET['updated'] ) ) : ?>
 			<div class="notice notice-success is-dismissible"><p>Settings saved.</p></div>
@@ -122,20 +122,20 @@ function cf_relay_admin_page(): void {
 			<div class="notice notice-warning">
 				<p><strong>New manual key generated — copy it now, it will not be shown again:</strong></p>
 				<p style="font-family:monospace;font-size:14px;user-select:all;"><?php echo esc_html( $new_raw_key ); ?></p>
-				<p>Paste this into ClientFlow → Settings → AI on the agency's WordPress site.</p>
+				<p>Paste this into Client Octopus → Settings → AI on the agency's WordPress site.</p>
 			</div>
 		<?php endif; ?>
 
 		<!-- OpenAI Key -->
 		<h2>OpenAI API Key</h2>
 		<form method="post">
-			<?php wp_nonce_field( 'cf_relay_admin', 'cf_relay_nonce' ); ?>
-			<input type="hidden" name="cf_relay_action" value="save_openai_key">
+			<?php wp_nonce_field( 'co_relay_admin', 'co_relay_nonce' ); ?>
+			<input type="hidden" name="co_relay_action" value="save_openai_key">
 			<table class="form-table">
 				<tr>
-					<th><label for="cf_relay_openai_key">API Key</label></th>
+					<th><label for="co_relay_openai_key">API Key</label></th>
 					<td>
-						<input type="password" id="cf_relay_openai_key" name="cf_relay_openai_key"
+						<input type="password" id="co_relay_openai_key" name="co_relay_openai_key"
 							value="<?php echo esc_attr( $openai_key ); ?>"
 							class="regular-text" autocomplete="new-password">
 						<p class="description">Stored in wp_options (no autoload). Never exposed to agency installs.</p>
@@ -154,35 +154,35 @@ function cf_relay_admin_page(): void {
 			cancelled, or upgraded. License keys are stored automatically — no manual key generation needed.
 		</p>
 		<form method="post">
-			<?php wp_nonce_field( 'cf_relay_admin', 'cf_relay_nonce' ); ?>
-			<input type="hidden" name="cf_relay_action" value="save_freemius_settings">
+			<?php wp_nonce_field( 'co_relay_admin', 'co_relay_nonce' ); ?>
+			<input type="hidden" name="co_relay_action" value="save_freemius_settings">
 			<table class="form-table">
 				<tr>
-					<th><label for="cf_relay_freemius_enabled">Enable</label></th>
+					<th><label for="co_relay_freemius_enabled">Enable</label></th>
 					<td>
 						<label>
-							<input type="checkbox" id="cf_relay_freemius_enabled"
-								name="cf_relay_freemius_enabled" value="1"
+							<input type="checkbox" id="co_relay_freemius_enabled"
+								name="co_relay_freemius_enabled" value="1"
 								<?php checked( $fs_enabled ); ?>>
 							Enable Freemius webhook integration
 						</label>
 					</td>
 				</tr>
 				<tr>
-					<th><label for="cf_relay_freemius_product_id">Product ID</label></th>
+					<th><label for="co_relay_freemius_product_id">Product ID</label></th>
 					<td>
-						<input type="number" id="cf_relay_freemius_product_id"
-							name="cf_relay_freemius_product_id"
+						<input type="number" id="co_relay_freemius_product_id"
+							name="co_relay_freemius_product_id"
 							value="<?php echo esc_attr( $fs_product_id ?: '' ); ?>"
 							class="small-text" placeholder="e.g. 12345">
 						<p class="description">Found in your Freemius Developer Dashboard → Products.</p>
 					</td>
 				</tr>
 				<tr>
-					<th><label for="cf_relay_freemius_secret_key">Product Secret Key</label></th>
+					<th><label for="co_relay_freemius_secret_key">Product Secret Key</label></th>
 					<td>
-						<input type="password" id="cf_relay_freemius_secret_key"
-							name="cf_relay_freemius_secret_key"
+						<input type="password" id="co_relay_freemius_secret_key"
+							name="co_relay_freemius_secret_key"
 							value="<?php echo esc_attr( $fs_secret_key ); ?>"
 							class="regular-text" autocomplete="new-password">
 						<p class="description">
@@ -198,16 +198,16 @@ function cf_relay_admin_page(): void {
 						<table>
 							<tr>
 								<td style="padding:0 12px 8px 0;">
-									<label for="cf_relay_freemius_plan_pro_id"><strong>Pro plan ID</strong></label><br>
-									<input type="number" id="cf_relay_freemius_plan_pro_id"
-										name="cf_relay_freemius_plan_pro_id"
+									<label for="co_relay_freemius_plan_pro_id"><strong>Pro plan ID</strong></label><br>
+									<input type="number" id="co_relay_freemius_plan_pro_id"
+										name="co_relay_freemius_plan_pro_id"
 										value="<?php echo esc_attr( $fs_plan_pro ?: '' ); ?>"
 										class="small-text" placeholder="Freemius plan ID">
 								</td>
 								<td style="padding:0 0 8px 0;">
-									<label for="cf_relay_freemius_plan_agency_id"><strong>Agency plan ID</strong></label><br>
-									<input type="number" id="cf_relay_freemius_plan_agency_id"
-										name="cf_relay_freemius_plan_agency_id"
+									<label for="co_relay_freemius_plan_agency_id"><strong>Agency plan ID</strong></label><br>
+									<input type="number" id="co_relay_freemius_plan_agency_id"
+										name="co_relay_freemius_plan_agency_id"
 										value="<?php echo esc_attr( $fs_plan_agency ?: '' ); ?>"
 										class="small-text" placeholder="Freemius plan ID">
 								</td>
@@ -215,8 +215,8 @@ function cf_relay_admin_page(): void {
 						</table>
 						<p class="description">
 							The numeric Freemius plan IDs for each tier. Found in Freemius → Products → Plans.
-							Pro = <?php echo CF_RELAY_QUOTA_PRO; ?> req/month.
-							Agency = <?php echo CF_RELAY_QUOTA_AGENCY; ?> req/month.
+							Pro = <?php echo CO_RELAY_QUOTA_PRO; ?> req/month.
+							Agency = <?php echo CO_RELAY_QUOTA_AGENCY; ?> req/month.
 							Any unmatched plan ID defaults to Pro.
 						</p>
 					</td>
@@ -253,8 +253,8 @@ function cf_relay_admin_page(): void {
 		<h2>Add Manual Key <small style="font-size:13px;font-weight:400;color:#888;">(for testing / special cases)</small></h2>
 		<p>With Freemius enabled, keys are created automatically via webhooks. Use manual keys for local development or one-off exceptions.</p>
 		<form method="post">
-			<?php wp_nonce_field( 'cf_relay_admin', 'cf_relay_nonce' ); ?>
-			<input type="hidden" name="cf_relay_action" value="add_key">
+			<?php wp_nonce_field( 'co_relay_admin', 'co_relay_nonce' ); ?>
+			<input type="hidden" name="co_relay_action" value="add_key">
 			<table class="form-table">
 				<tr>
 					<th><label for="new_key_label">Label</label></th>
@@ -267,8 +267,8 @@ function cf_relay_admin_page(): void {
 					<th><label for="new_key_plan">Plan</label></th>
 					<td>
 						<select id="new_key_plan" name="new_key_plan">
-							<option value="pro">Pro (<?php echo CF_RELAY_QUOTA_PRO; ?> req/month)</option>
-							<option value="agency">Agency (<?php echo CF_RELAY_QUOTA_AGENCY; ?> req/month)</option>
+							<option value="pro">Pro (<?php echo CO_RELAY_QUOTA_PRO; ?> req/month)</option>
+							<option value="agency">Agency (<?php echo CO_RELAY_QUOTA_AGENCY; ?> req/month)</option>
 						</select>
 					</td>
 				</tr>
@@ -303,7 +303,7 @@ function cf_relay_admin_page(): void {
 						$count       = $usage_row ? (int) $usage_row['request_count'] : 0;
 						$tokens      = $usage_row ? number_format( (int) $usage_row['tokens_used'] ) : '—';
 						$last        = $usage_row ? esc_html( $usage_row['last_request'] ) : '—';
-						$limit       = 'agency' === $key['plan'] ? CF_RELAY_QUOTA_AGENCY : CF_RELAY_QUOTA_PRO;
+						$limit       = 'agency' === $key['plan'] ? CO_RELAY_QUOTA_AGENCY : CO_RELAY_QUOTA_PRO;
 						$active      = (bool) $key['active'];
 						$is_freemius = ( $key['source'] ?? 'manual' ) === 'freemius';
 						$label       = $key['label'] ?: ( $key['freemius_user_email'] ?? '—' );
@@ -330,8 +330,8 @@ function cf_relay_admin_page(): void {
 						<td><?php echo $active ? '<span style="color:green">Active</span>' : '<span style="color:#999">Revoked</span>'; ?></td>
 						<td>
 							<form method="post" style="display:inline">
-								<?php wp_nonce_field( 'cf_relay_admin', 'cf_relay_nonce' ); ?>
-								<input type="hidden" name="cf_relay_action" value="toggle_key">
+								<?php wp_nonce_field( 'co_relay_admin', 'co_relay_nonce' ); ?>
+								<input type="hidden" name="co_relay_action" value="toggle_key">
 								<input type="hidden" name="key_id" value="<?php echo (int) $key['id']; ?>">
 								<input type="hidden" name="key_active" value="<?php echo $active ? 1 : 0; ?>">
 								<button type="submit" class="button button-small">
@@ -341,8 +341,8 @@ function cf_relay_admin_page(): void {
 							<?php if ( ! $is_freemius ) : ?>
 								<form method="post" style="display:inline;margin-left:4px"
 									onsubmit="return confirm('Delete this key? This cannot be undone.')">
-									<?php wp_nonce_field( 'cf_relay_admin', 'cf_relay_nonce' ); ?>
-									<input type="hidden" name="cf_relay_action" value="delete_key">
+									<?php wp_nonce_field( 'co_relay_admin', 'co_relay_nonce' ); ?>
+									<input type="hidden" name="co_relay_action" value="delete_key">
 									<input type="hidden" name="key_id" value="<?php echo (int) $key['id']; ?>">
 									<button type="submit" class="button button-small button-link-delete">Delete</button>
 								</form>

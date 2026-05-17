@@ -1,9 +1,9 @@
 <?php
 /**
- * CF AI Relay — API key authentication.
+ * CO AI Relay — API key authentication.
  *
  * Validates an incoming relay_api_key by hashing it with SHA-256
- * and looking it up in the cf_relay_keys table.
+ * and looking it up in the co_relay_keys table.
  */
 
 declare( strict_types=1 );
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-class CF_Relay_Auth {
+class CO_Relay_Auth {
 
 	/**
 	 * Validate a raw relay_api_key.
@@ -31,7 +31,7 @@ class CF_Relay_Auth {
 
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT api_key_hash, plan FROM {$wpdb->prefix}cf_relay_keys
+				"SELECT api_key_hash, plan FROM {$wpdb->prefix}co_relay_keys
 				 WHERE api_key_hash = %s AND active = 1",
 				$hash
 			),

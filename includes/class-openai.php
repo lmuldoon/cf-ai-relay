@@ -1,9 +1,9 @@
 <?php
 /**
- * CF AI Relay — OpenAI API wrapper.
+ * CO AI Relay — OpenAI API wrapper.
  *
  * Sends requests to gpt-4o-mini via wp_remote_post.
- * The OpenAI key is stored in wp_options as 'cf_relay_openai_key' (no autoload).
+ * The OpenAI key is stored in wp_options as 'co_relay_openai_key' (no autoload).
  */
 
 declare( strict_types=1 );
@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-class CF_Relay_OpenAI {
+class CO_Relay_OpenAI {
 
 	private const MODEL      = 'gpt-4o-mini';
 	private const MAX_TOKENS = 600;
@@ -31,7 +31,7 @@ class CF_Relay_OpenAI {
 	 * @return array|WP_Error  { result: string, tokens_used: int }
 	 */
 	public static function call( string $action, string $text, string $brief = '' ) {
-		$api_key = get_option( 'cf_relay_openai_key', '' );
+		$api_key = get_option( 'co_relay_openai_key', '' );
 
 		if ( ! $api_key ) {
 			return new WP_Error( 'no_openai_key', 'OpenAI API key is not configured.' );
