@@ -50,10 +50,18 @@ add_action( 'admin_init', static function (): void {
 			update_option( 'co_relay_openai_key', sanitize_text_field( $_POST['co_relay_openai_key'] ?? '' ), false );
 			break;
 
+		case 'save_calendar_settings':
+			update_option( 'co_relay_google_client_id',        sanitize_text_field( $_POST['co_relay_google_client_id'] ?? '' ) );
+			update_option( 'co_relay_google_client_secret',    sanitize_text_field( $_POST['co_relay_google_client_secret'] ?? '' ), false );
+			update_option( 'co_relay_microsoft_client_id',     sanitize_text_field( $_POST['co_relay_microsoft_client_id'] ?? '' ) );
+			update_option( 'co_relay_microsoft_client_secret', sanitize_text_field( $_POST['co_relay_microsoft_client_secret'] ?? '' ), false );
+			break;
+
 		case 'save_freemius_settings':
 			update_option( 'co_relay_freemius_enabled',        ! empty( $_POST['co_relay_freemius_enabled'] ) );
 			update_option( 'co_relay_freemius_product_id',     absint( $_POST['co_relay_freemius_product_id'] ?? 0 ) );
 			update_option( 'co_relay_freemius_secret_key',     sanitize_text_field( $_POST['co_relay_freemius_secret_key'] ?? '' ), false );
+			update_option( 'co_relay_freemius_api_token',      sanitize_text_field( $_POST['co_relay_freemius_api_token'] ?? '' ), false );
 			update_option( 'co_relay_freemius_plan_pro_id',    absint( $_POST['co_relay_freemius_plan_pro_id'] ?? 0 ) );
 			update_option( 'co_relay_freemius_plan_agency_id', absint( $_POST['co_relay_freemius_plan_agency_id'] ?? 0 ) );
 			break;
@@ -101,9 +109,18 @@ function co_relay_admin_page(): void {
 	$fs_enabled    = (bool) get_option( 'co_relay_freemius_enabled', false );
 	$fs_product_id = (int) get_option( 'co_relay_freemius_product_id', 0 );
 	$fs_secret_key = get_option( 'co_relay_freemius_secret_key', '' );
+	$fs_api_token  = get_option( 'co_relay_freemius_api_token', '' );
 	$fs_plan_pro   = (int) get_option( 'co_relay_freemius_plan_pro_id', 0 );
 	$fs_plan_agency = (int) get_option( 'co_relay_freemius_plan_agency_id', 0 );
-	$fs_webhook_url = rest_url( 'cf-relay/v1/freemius-webhook' );
+	$fs_webhook_url = rest_url( 'co-relay/v1/freemius-webhook' );
+
+	// Calendar Sync OAuth.
+	$google_client_id        = get_option( 'co_relay_google_client_id', '' );
+	$google_client_secret    = get_option( 'co_relay_google_client_secret', '' );
+	$microsoft_client_id     = get_option( 'co_relay_microsoft_client_id', '' );
+	$microsoft_client_secret = get_option( 'co_relay_microsoft_client_secret', '' );
+	$google_redirect_uri     = rest_url( 'co-relay/v1/calendar/google/callback' );
+	$microsoft_redirect_uri  = rest_url( 'co-relay/v1/calendar/microsoft/callback' );
 
 	if ( $new_raw_key ) {
 		delete_transient( 'co_relay_new_key_' . get_current_user_id() );
@@ -143,6 +160,72 @@ function co_relay_admin_page(): void {
 				</tr>
 			</table>
 			<?php submit_button( 'Save API Key' ); ?>
+		</form>
+
+		<hr>
+
+		<!-- Calendar Sync OAuth -->
+		<h2>Calendar Sync — Google &amp; Microsoft OAuth</h2>
+		<p>
+			One OAuth app per provider, shared across every Client Octopus install — agencies never see these
+			credentials, only their own <code>relay_api_key</code> (same trust model as the OpenAI key above).
+		</p>
+		<?php if ( ! defined( 'CO_RELAY_CRYPTO_KEY' ) ) : ?>
+			<div class="notice notice-warning inline">
+				<p>
+					<strong>CO_RELAY_CRYPTO_KEY is not set.</strong>
+					Every connected agency's Google/Microsoft calendar tokens are currently encrypted using a fallback
+					key derived from this site's own WordPress auth salt — if that salt is ever regenerated (a routine
+					WP security-key rotation, or a site migration), every stored token becomes unreadable at once and
+					every connected agency will need to reconnect. Add a dedicated, stable secret to this site's
+					<code>wp-config.php</code> to avoid that:
+				</p>
+				<p><code>define( 'CO_RELAY_CRYPTO_KEY', '<?php echo esc_html( wp_generate_password( 64, false ) ); ?>' );</code></p>
+				<p>Copy that line in now — it's freshly generated and won't be shown again after you leave this page.</p>
+			</div>
+		<?php endif; ?>
+		<form method="post">
+			<?php wp_nonce_field( 'co_relay_admin', 'co_relay_nonce' ); ?>
+			<input type="hidden" name="co_relay_action" value="save_calendar_settings">
+			<table class="form-table">
+				<tr>
+					<th colspan="2"><strong>Google</strong></th>
+				</tr>
+				<tr>
+					<th><label for="co_relay_google_client_id">Client ID</label></th>
+					<td><input type="text" id="co_relay_google_client_id" name="co_relay_google_client_id" value="<?php echo esc_attr( $google_client_id ); ?>" class="regular-text"></td>
+				</tr>
+				<tr>
+					<th><label for="co_relay_google_client_secret">Client Secret</label></th>
+					<td><input type="password" id="co_relay_google_client_secret" name="co_relay_google_client_secret" value="<?php echo esc_attr( $google_client_secret ); ?>" class="regular-text" autocomplete="new-password"></td>
+				</tr>
+				<tr>
+					<th>Authorized redirect URI</th>
+					<td>
+						<input type="text" class="regular-text" value="<?php echo esc_url( $google_redirect_uri ); ?>" readonly style="background:#f9f9f9;color:#555;font-family:monospace;font-size:12px;">
+						<p class="description">Set this exact URI in Google Cloud Console → Credentials → your OAuth client → Authorized redirect URIs.</p>
+					</td>
+				</tr>
+				<tr>
+					<th colspan="2"><strong>Microsoft 365 / Outlook</strong></th>
+				</tr>
+				<tr>
+					<th><label for="co_relay_microsoft_client_id">Application (client) ID</label></th>
+					<td><input type="text" id="co_relay_microsoft_client_id" name="co_relay_microsoft_client_id" value="<?php echo esc_attr( $microsoft_client_id ); ?>" class="regular-text"></td>
+				</tr>
+				<tr>
+					<th><label for="co_relay_microsoft_client_secret">Client Secret</label></th>
+					<td><input type="password" id="co_relay_microsoft_client_secret" name="co_relay_microsoft_client_secret" value="<?php echo esc_attr( $microsoft_client_secret ); ?>" class="regular-text" autocomplete="new-password"></td>
+				</tr>
+				<tr>
+					<th>Redirect URI</th>
+					<td>
+						<input type="text" class="regular-text" value="<?php echo esc_url( $microsoft_redirect_uri ); ?>" readonly style="background:#f9f9f9;color:#555;font-family:monospace;font-size:12px;">
+						<p class="description">Set this exact URI in Microsoft Entra → App registrations → your app → Authentication → Web redirect URIs.</p>
+					</td>
+				</tr>
+			</table>
+			<?php submit_button( 'Save Calendar Sync Settings' ); ?>
 		</form>
 
 		<hr>
@@ -189,6 +272,20 @@ function co_relay_admin_page(): void {
 							Used to verify incoming webhook signatures (HMAC-SHA256).
 							Found in your <strong>Freemius Developer Dashboard → [your product] → Settings → Secret Key</strong>.
 							This is the product-level secret key, not your developer account key.
+						</p>
+					</td>
+				</tr>
+				<tr>
+					<th><label for="co_relay_freemius_api_token">API Bearer Token</label></th>
+					<td>
+						<input type="password" id="co_relay_freemius_api_token"
+							name="co_relay_freemius_api_token"
+							value="<?php echo esc_attr( $fs_api_token ); ?>"
+							class="regular-text" autocomplete="new-password">
+						<p class="description">
+							Used to independently verify licenses submitted by sites via the self-registration endpoint
+							(protects against forged license keys). Found in your
+							<strong>Freemius Developer Dashboard → [your product] → Settings → API &amp; Keys → API Bearer Authorization Token</strong>.
 						</p>
 					</td>
 				</tr>

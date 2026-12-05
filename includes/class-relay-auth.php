@@ -24,21 +24,29 @@ class CO_Relay_Auth {
 		global $wpdb;
 
 		if ( strlen( $raw_key ) < 16 ) {
+			error_log( 'CO Relay auth: key too short (len=' . strlen( $raw_key ) . ').' );
 			return null;
 		}
 
 		$hash = hash( 'sha256', $raw_key );
 
+		// Check if the key exists at all (regardless of active status).
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT api_key_hash, plan FROM {$wpdb->prefix}co_relay_keys
-				 WHERE api_key_hash = %s AND active = 1",
+				"SELECT api_key_hash, plan, active FROM {$wpdb->prefix}co_relay_keys
+				 WHERE api_key_hash = %s",
 				$hash
 			),
 			ARRAY_A
 		);
 
 		if ( ! $row ) {
+			error_log( 'CO Relay auth: no row found for hash ' . substr( $hash, 0, 12 ) . '… Key length=' . strlen( $raw_key ) . '.' );
+			return null;
+		}
+
+		if ( ! (int) $row['active'] ) {
+			error_log( 'CO Relay auth: key found but inactive. Hash=' . substr( $hash, 0, 12 ) . '…' );
 			return null;
 		}
 
@@ -47,4 +55,5 @@ class CO_Relay_Auth {
 			'plan' => $row['plan'],
 		];
 	}
+
 }

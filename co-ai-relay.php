@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 define( 'CO_RELAY_VERSION', '1.0.0' );
-define( 'CO_RELAY_DB_VERSION', '1.1.0' ); // bumped when schema changes
+define( 'CO_RELAY_DB_VERSION', '1.2.0' ); // bumped when schema changes
 define( 'CO_RELAY_DIR', plugin_dir_path( __FILE__ ) );
 define( 'CO_RELAY_URL', plugin_dir_url( __FILE__ ) );
 
@@ -35,10 +35,15 @@ define( 'CO_RELAY_RATE_LIMIT_SECONDS', 3 );
 require_once CO_RELAY_DIR . 'includes/class-relay-db.php';
 require_once CO_RELAY_DIR . 'includes/class-relay-auth.php';
 require_once CO_RELAY_DIR . 'includes/class-relay-quota.php';
+require_once CO_RELAY_DIR . 'includes/class-relay-crypto.php';
 require_once CO_RELAY_DIR . 'includes/class-openai.php';
+require_once CO_RELAY_DIR . 'includes/class-google-calendar.php';
+require_once CO_RELAY_DIR . 'includes/class-microsoft-calendar.php';
 require_once CO_RELAY_DIR . 'includes/class-freemius-webhook.php';
 require_once CO_RELAY_DIR . 'rest-api/process.php';
+require_once CO_RELAY_DIR . 'rest-api/register-license.php';
 require_once CO_RELAY_DIR . 'rest-api/freemius-webhook.php';
+require_once CO_RELAY_DIR . 'rest-api/calendar.php';
 require_once CO_RELAY_DIR . 'admin/admin-page.php';
 
 // ── Activation & schema upgrades ─────────────────────────────────────────────
@@ -97,6 +102,39 @@ function co_relay_maybe_migrate_from_cf(): void {
 	}
 
 	update_option( 'co_relay_migrated_from_cf', true );
+}
+
+// ── Second-pass migration: copy data when RENAME TABLE was skipped ────────────
+// The v1 migration attempted RENAME TABLE, but if the activation hook had
+// already created empty co_relay_* tables, MySQL silently rejected the rename
+// while the migration flag was still set to done. This v2 pass uses
+// INSERT IGNORE ... SELECT to copy any stranded rows from cf_relay_*.
+
+add_action( 'plugins_loaded', 'co_relay_copy_data_from_cf', 2 );
+
+function co_relay_copy_data_from_cf(): void {
+	if ( get_option( 'co_relay_migrated_from_cf_v2' ) ) {
+		return;
+	}
+
+	global $wpdb;
+
+	$old_keys  = $wpdb->prefix . 'cf_relay_keys';
+	$new_keys  = $wpdb->prefix . 'co_relay_keys';
+	$old_usage = $wpdb->prefix . 'cf_relay_usage';
+	$new_usage = $wpdb->prefix . 'co_relay_usage';
+
+	if ( $wpdb->get_var( "SHOW TABLES LIKE '{$old_keys}'" ) === $old_keys ) {
+		$wpdb->query( "INSERT IGNORE INTO `{$new_keys}` SELECT * FROM `{$old_keys}`" );
+		$wpdb->query( "DROP TABLE IF EXISTS `{$old_keys}`" );
+	}
+
+	if ( $wpdb->get_var( "SHOW TABLES LIKE '{$old_usage}'" ) === $old_usage ) {
+		$wpdb->query( "INSERT IGNORE INTO `{$new_usage}` SELECT * FROM `{$old_usage}`" );
+		$wpdb->query( "DROP TABLE IF EXISTS `{$old_usage}`" );
+	}
+
+	update_option( 'co_relay_migrated_from_cf_v2', true );
 }
 
 // ── REST API ──────────────────────────────────────────────────────────────────

@@ -39,7 +39,13 @@ function co_relay_register_routes(): void {
 
 function co_relay_process_handler( WP_REST_Request $request ): WP_REST_Response {
 	$params        = $request->get_json_params();
-	$raw_key       = sanitize_text_field( $params['relay_api_key'] ?? '' );
+	// Not sanitize_text_field() — license/API keys are opaque secrets that can
+	// legitimately contain any printable character, including %XX-looking
+	// sequences (e.g. "%FC"), which sanitize_text_field() silently strips as
+	// if it were suspicious user-facing text. That corrupted the key before
+	// it ever reached the hash lookup below. trim() only, then compared via
+	// hash — never rendered as HTML or used in unprepared SQL.
+	$raw_key       = trim( (string) ( $params['relay_api_key'] ?? '' ) );
 	$action        = sanitize_key( $params['action'] ?? '' );
 	$text          = sanitize_textarea_field( $params['text'] ?? '' );
 	$brief         = sanitize_textarea_field( $params['brief'] ?? '' );
@@ -52,6 +58,7 @@ function co_relay_process_handler( WP_REST_Request $request ): WP_REST_Response 
 
 	$key_data = CO_Relay_Auth::validate( $raw_key );
 	if ( ! $key_data ) {
+		error_log( 'CO Relay process: auth failed. Key hash=' . substr( hash( 'sha256', $raw_key ), 0, 12 ) . '… Key length=' . strlen( $raw_key ) );
 		return co_relay_error( 401, 'unauthorized', 'Invalid or inactive API key.' );
 	}
 
@@ -60,11 +67,9 @@ function co_relay_process_handler( WP_REST_Request $request ): WP_REST_Response 
 
 	// ── 2. Rate limit ─────────────────────────────────────────────────────────
 
-	if ( CO_Relay_Quota::is_rate_limited( $key_hash ) ) {
+	if ( ! CO_Relay_Quota::claim_rate_limit( $key_hash ) ) {
 		return co_relay_error( 429, 'rate_limited', 'Too many requests. Please wait a moment and try again.' );
 	}
-
-	CO_Relay_Quota::set_rate_limit( $key_hash );
 
 	// ── 3. Validate action and text ───────────────────────────────────────────
 

@@ -23,24 +23,30 @@ class CO_Relay_Quota {
 	}
 
 	/**
-	 * Check whether the rate limit is currently active for this key.
+	 * Atomically claim the rate-limit slot for this key, if free.
+	 *
+	 * A separate is_rate_limited()-then-set_rate_limit() pair (the previous
+	 * shape of this class) leaves a check-then-set gap two near-simultaneous
+	 * requests could both slip through — collapsed into one call so there's
+	 * no gap to race. wp_cache_add() is atomic on a real persistent object
+	 * cache (Redis/Memcached); falls back to a plain transient check on
+	 * sites without one (same best-effort behaviour as before there).
 	 *
 	 * @param  string $key_hash
-	 * @return bool  true = rate limited (block the request).
+	 * @return bool   true = claimed (not rate limited, proceed); false = already claimed within the window.
 	 */
-	public static function is_rate_limited( string $key_hash ): bool {
+	public static function claim_rate_limit( string $key_hash ): bool {
 		$transient_key = 'co_relay_rl_' . substr( $key_hash, 0, 32 );
-		return (bool) get_transient( $transient_key );
-	}
 
-	/**
-	 * Set the rate limit transient for this key (call AFTER a successful request).
-	 *
-	 * @param string $key_hash
-	 */
-	public static function set_rate_limit( string $key_hash ): void {
-		$transient_key = 'co_relay_rl_' . substr( $key_hash, 0, 32 );
+		if ( wp_using_ext_object_cache() ) {
+			return wp_cache_add( $transient_key, 1, 'co_relay_rate_limit', CO_RELAY_RATE_LIMIT_SECONDS );
+		}
+
+		if ( get_transient( $transient_key ) ) {
+			return false;
+		}
 		set_transient( $transient_key, 1, CO_RELAY_RATE_LIMIT_SECONDS );
+		return true;
 	}
 
 	/**

@@ -56,6 +56,28 @@ class CO_Relay_DB {
 
 		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 		dbDelta( $sql );
+
+		// Calendar Sync (DB version 1.2.0) — one row per (agency install,
+		// connected provider). Tokens are encrypted at rest (see
+		// CO_Relay_Crypto) — this table is the ONE place Google/Microsoft
+		// tokens ever live; the agency's own Client Octopus install never
+		// receives them, only a "connected: true/false" + busy-period summary
+		// via the /calendar/busy endpoint (rest-api/calendar.php).
+		$calendar_tokens_table = $wpdb->prefix . 'co_relay_calendar_tokens';
+		dbDelta( "
+		CREATE TABLE {$calendar_tokens_table} (
+			id             INT NOT NULL AUTO_INCREMENT,
+			api_key_hash   VARCHAR(64) NOT NULL,
+			provider       ENUM('google','microsoft') NOT NULL,
+			access_token   TEXT NOT NULL,
+			refresh_token  TEXT NOT NULL,
+			expires_at     DATETIME NOT NULL,
+			created_at     DATETIME DEFAULT NULL,
+			updated_at     DATETIME DEFAULT NULL,
+			PRIMARY KEY (id),
+			UNIQUE KEY key_provider (api_key_hash, provider)
+		) ENGINE=InnoDB {$charset};
+		" );
 	}
 
 	// ── Keys ──────────────────────────────────────────────────────────────────
@@ -72,6 +94,29 @@ class CO_Relay_DB {
 			 ORDER BY created_at DESC",
 			ARRAY_A
 		) ?: [];
+	}
+
+	/**
+	 * A short, human-identifiable label for a key — shown on the Calendar
+	 * Sync connect confirmation page so the person completing OAuth consent
+	 * can see which account they're granting access to before continuing.
+	 */
+	public static function get_key_label( string $key_hash ): string {
+		global $wpdb;
+
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT label, freemius_user_email FROM {$wpdb->prefix}co_relay_keys WHERE api_key_hash = %s",
+				$key_hash
+			),
+			ARRAY_A
+		);
+
+		if ( ! $row ) {
+			return 'your account';
+		}
+
+		return $row['label'] ?: ( $row['freemius_user_email'] ?: 'your account' );
 	}
 
 	/**
@@ -314,5 +359,90 @@ class CO_Relay_DB {
 			),
 			ARRAY_A
 		) ?: [];
+	}
+
+	// ── Calendar Sync tokens ──────────────────────────────────────────────────
+
+	/**
+	 * @return array{access_token: string, refresh_token: string, expires_at: string}|null
+	 *         Decrypted access/refresh tokens, or null if not connected.
+	 */
+	public static function get_calendar_token( string $key_hash, string $provider ): ?array {
+		global $wpdb;
+
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT access_token, refresh_token, expires_at FROM {$wpdb->prefix}co_relay_calendar_tokens WHERE api_key_hash = %s AND provider = %s",
+				$key_hash,
+				$provider
+			),
+			ARRAY_A
+		);
+
+		if ( ! $row ) {
+			return null;
+		}
+
+		return [
+			'access_token'  => CO_Relay_Crypto::decrypt( $row['access_token'] ),
+			'refresh_token' => CO_Relay_Crypto::decrypt( $row['refresh_token'] ),
+			'expires_at'    => $row['expires_at'],
+		];
+	}
+
+	/**
+	 * @return string[] Provider names this key has an active connection for.
+	 */
+	public static function get_connected_providers( string $key_hash ): array {
+		global $wpdb;
+
+		return $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT provider FROM {$wpdb->prefix}co_relay_calendar_tokens WHERE api_key_hash = %s",
+				$key_hash
+			)
+		);
+	}
+
+	public static function upsert_calendar_token( string $key_hash, string $provider, string $access_token, string $refresh_token, string $expires_at ): void {
+		global $wpdb;
+
+		$now = current_time( 'mysql' );
+		$wpdb->query( $wpdb->prepare(
+			"INSERT INTO {$wpdb->prefix}co_relay_calendar_tokens (api_key_hash, provider, access_token, refresh_token, expires_at, created_at, updated_at)
+			 VALUES (%s, %s, %s, %s, %s, %s, %s)
+			 ON DUPLICATE KEY UPDATE access_token = VALUES(access_token), refresh_token = VALUES(refresh_token), expires_at = VALUES(expires_at), updated_at = VALUES(updated_at)",
+			$key_hash,
+			$provider,
+			CO_Relay_Crypto::encrypt( $access_token ),
+			CO_Relay_Crypto::encrypt( $refresh_token ),
+			$expires_at,
+			$now,
+			$now
+		) );
+	}
+
+	/**
+	 * Refresh-token-preserving access-token update — used after a silent
+	 * refresh, where the provider doesn't always return a new refresh_token.
+	 */
+	public static function update_calendar_access_token( string $key_hash, string $provider, string $access_token, string $expires_at ): void {
+		global $wpdb;
+
+		$wpdb->update(
+			$wpdb->prefix . 'co_relay_calendar_tokens',
+			[
+				'access_token' => CO_Relay_Crypto::encrypt( $access_token ),
+				'expires_at'   => $expires_at,
+				'updated_at'   => current_time( 'mysql' ),
+			],
+			[ 'api_key_hash' => $key_hash, 'provider' => $provider ]
+		);
+	}
+
+	public static function delete_calendar_token( string $key_hash, string $provider ): void {
+		global $wpdb;
+
+		$wpdb->delete( $wpdb->prefix . 'co_relay_calendar_tokens', [ 'api_key_hash' => $key_hash, 'provider' => $provider ] );
 	}
 }

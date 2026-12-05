@@ -36,25 +36,31 @@ function co_relay_freemius_webhook_handler( WP_REST_Request $request ): WP_REST_
 	// ── Guard: Freemius integration must be enabled ───────────────────────────
 
 	if ( ! get_option( 'co_relay_freemius_enabled', false ) ) {
+		error_log( 'CO Relay webhook: Freemius integration is not enabled.' );
 		return new WP_REST_Response( [ 'success' => false, 'message' => 'Freemius integration is not enabled.' ], 403 );
 	}
 
 	$secret_key = get_option( 'co_relay_freemius_secret_key', '' );
 	if ( ! $secret_key ) {
+		error_log( 'CO Relay webhook: Freemius secret key is not configured.' );
 		return new WP_REST_Response( [ 'success' => false, 'message' => 'Freemius secret key is not configured.' ], 503 );
 	}
 
 	// ── Signature verification ────────────────────────────────────────────────
 
-	$raw_body  = $request->get_body();
+	$raw_body    = $request->get_body();
+	$all_headers = $request->get_headers();
+
 	$signature = $request->get_header( 'x-signature' );
 
 	if ( ! $signature ) {
+		error_log( 'CO Relay webhook: missing signature. All header keys: ' . wp_json_encode( array_keys( $all_headers ) ) );
 		return new WP_REST_Response( [ 'success' => false, 'message' => 'Missing webhook signature.' ], 401 );
 	}
 
 	$expected = hash_hmac( 'sha256', $raw_body, $secret_key );
 	if ( ! hash_equals( $expected, $signature ) ) {
+		error_log( 'CO Relay webhook: signature mismatch. Got: ' . substr( $signature, 0, 16 ) . '… Expected: ' . substr( $expected, 0, 16 ) . '…' );
 		return new WP_REST_Response( [ 'success' => false, 'message' => 'Invalid webhook signature.' ], 401 );
 	}
 
@@ -63,6 +69,7 @@ function co_relay_freemius_webhook_handler( WP_REST_Request $request ): WP_REST_
 	$payload = json_decode( $raw_body, true );
 
 	if ( ! is_array( $payload ) ) {
+		error_log( 'CO Relay webhook: invalid JSON payload.' );
 		return new WP_REST_Response( [ 'success' => false, 'message' => 'Invalid JSON payload.' ], 400 );
 	}
 

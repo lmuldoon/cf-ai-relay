@@ -5,9 +5,11 @@
  * Processes parsed webhook payloads from Freemius and keeps
  * the co_relay_keys table in sync with license status.
  *
- * Plan ID → relay plan tier mapping is stored in two wp_options:
- *   co_relay_freemius_plan_pro_id    (Freemius numeric plan ID → 'pro')
+ * Plan ID → relay plan tier mapping only actually checks one wp_option:
  *   co_relay_freemius_plan_agency_id (Freemius numeric plan ID → 'agency')
+ * Any plan ID that doesn't match it resolves to 'pro' by default — see
+ * resolve_plan() below. co_relay_freemius_plan_pro_id (settable on the
+ * admin page) is stored for symmetry/future use but isn't consulted here.
  */
 
 declare( strict_types=1 );
@@ -66,14 +68,33 @@ class CO_Relay_FreemiusWebhook {
 		$secret_key  = $license['secret_key'] ?? '';
 		$plan_id     = (int) ( $license['plan_id'] ?? 0 );
 		$user_email  = sanitize_email( $user['email'] ?? '' );
-		$user_name   = sanitize_text_field( $user['name'] ?? ( $user['first'] ?? '' ) . ' ' . ( $user['last'] ?? '' ) );
+		$user_name   = trim( sanitize_text_field( $user['name'] ?? ( $user['first'] ?? '' ) . ' ' . ( $user['last'] ?? '' ) ) );
 
 		if ( in_array( $type, self::ACTIVATE_EVENTS, true ) ) {
 			if ( ! $secret_key ) {
 				return false;
 			}
+
+			// The webhook payload's own user object sometimes doesn't carry a
+			// usable name/email (observed in production). Rather than store a
+			// blank label, fall back to a direct Freemius API lookup — same
+			// authoritative-source pattern register-license.php already uses,
+			// keyed by whichever user ID the payload does provide.
+			if ( '' === $user_email && '' === $user_name ) {
+				$user_id = (int) ( $user['id'] ?? $license['user_id'] ?? 0 );
+				if ( $user_id ) {
+					$fetched = self::fetch_user_fallback( $user_id );
+					if ( $fetched ) {
+						$user_email = sanitize_email( $fetched['email'] ?? '' );
+						$user_name  = trim( sanitize_text_field(
+							$fetched['name'] ?? ( $fetched['first'] ?? '' ) . ' ' . ( $fetched['last'] ?? '' )
+						) );
+					}
+				}
+			}
+
 			$plan = self::resolve_plan( $plan_id );
-			CO_Relay_DB::upsert_freemius_license( $secret_key, $license_id, $plan, $user_email, trim( $user_name ) );
+			CO_Relay_DB::upsert_freemius_license( $secret_key, $license_id, $plan, $user_email, $user_name );
 			return true;
 		}
 
@@ -91,6 +112,33 @@ class CO_Relay_FreemiusWebhook {
 		// Unrecognised event — log but don't error.
 		error_log( "CO AI Relay: unhandled Freemius event '{$type}'" );
 		return false;
+	}
+
+	/**
+	 * Look up a user directly from the Freemius API when a webhook payload's
+	 * own user object didn't carry a usable name/email. Requires the same
+	 * product ID + API Bearer token configuration register-license.php uses.
+	 * Fails silently (returns null) on any error — an incomplete label is a
+	 * cosmetic admin-panel issue, not worth failing the whole webhook event
+	 * over.
+	 *
+	 * @return array<string,mixed>|null
+	 */
+	private static function fetch_user_fallback( int $user_id ): ?array {
+		$product_id = (int) get_option( 'co_relay_freemius_product_id', 0 );
+		$api_token  = get_option( 'co_relay_freemius_api_token', '' );
+
+		if ( ! $product_id || ! $api_token ) {
+			return null;
+		}
+
+		$user = co_relay_fetch_freemius_user( $product_id, $user_id, $api_token );
+		if ( is_wp_error( $user ) ) {
+			error_log( 'CO Relay webhook: user fallback lookup failed for user_id=' . $user_id . ' — ' . $user->get_error_message() );
+			return null;
+		}
+
+		return $user;
 	}
 
 	/**
